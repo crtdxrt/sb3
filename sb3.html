@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Simple SB3 Player</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; padding:20px; background:#0f1724; color:#e6eef8; }
+    .card { background:#0b1220; border:1px solid rgba(255,255,255,0.04); padding:16px; border-radius:10px; max-width:900px; margin:14px auto; }
+    label { display:block; margin-top:8px; font-weight:600; }
+    input[type="text"], input[type="file"], button, select { width:100%; padding:8px 10px; margin-top:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); color:inherit; }
+    .row { display:flex; gap:12px; }
+    .col { flex:1; }
+    iframe { width:100%; height:480px; border:0; margin-top:12px; background:transparent; }
+    .hint { color:#9fb0d3; font-size:13px; margin-top:8px; }
+    .small { font-size:13px; color:#9fb0d3; }
+    .danger { color:#ffb3b3; }
+    footer { text-align:center; margin-top:18px; color:#7f9cc6; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>SB3 Player</h2>
+    <p class="hint">Choose a method below. The <strong>Embed by ID</strong> option is simplest (works instantly for shared projects). The <strong>Local file</strong> option tries to run a .sb3 without uploading — it depends on the runtime being available in the page (experimental).</p>
+
+    <hr />
+
+    <h3>Method A — Embed by Project ID (recommended)</h3>
+    <label for="pid">Project ID (Scratch or TurboWarp)</label>
+    <input id="pid" type="text" placeholder="e.g. 123456789 or a Scratch project URL" />
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button id="embedScratch">Embed (Scratch player)</button>
+      <button id="embedTurbo">Embed (TurboWarp player)</button>
+    </div>
+    <div class="hint">If you have a full Scratch URL paste it (the code will try to pick the numeric ID). TurboWarp embeds support extra URL parameters like <code>?autoplay</code>. See TurboWarp docs for details. :contentReference[oaicite:2]{index=2}</div>
+
+    <div id="iframeWrap" style="margin-top:12px; display:none;">
+      <label>Player</label>
+      <div id="frameContainer"><!-- iframe injected here --></div>
+    </div>
+
+    <hr />
+
+    <h3>Method B — Load local .sb3 (experimental)</h3>
+    <label for="sb3file">Choose a .sb3 file</label>
+    <input id="sb3file" type="file" accept=".sb3" />
+    <div class="hint">This tries to use an embedded sb3 runtime (sb3.js) if available. If that runtime cannot be loaded, use TurboWarp Packager / TurboWarp's placeholder to package or host your SB3 and then use the Embed option. :contentReference[oaicite:3]{index=3}</div>
+
+    <div id="localPlayer" style="margin-top:12px; display:none;">
+      <label>Local player</label>
+      <div id="localContainer"></div>
+    </div>
+
+    <hr />
+    <div class="small">Notes: <span class="danger">Unshared Scratch projects cannot be embedded by ID</span> — you must either share them or package them. TurboWarp Packager can convert an SB3 to a single HTML you can host, or you can upload to TurboWarp's temporary hosting to get a temporary URL. :contentReference[oaicite:4]{index=4}</div>
+  </div>
+
+  <footer>Made for a quick embed — options: embed by ID (TurboWarp/Scratch) or try local runtime (experimental).</footer>
+
+  <script>
+    // helpers
+    function extractId(input) {
+      if (!input) return '';
+      // if the user pasted a url like https://scratch.mit.edu/projects/12345/
+      let m = input.match(/projects\/(\d+)/);
+      if (m) return m[1];
+      // if they pasted turbowarp url or full url with id
+      m = input.match(/turbowarp.org\/(\d+)/) || input.match(/(?:\/|^)(\d+)(?:\/|$)/);
+      return m ? m[1] : input.trim();
+    }
+
+    const iframeWrap = document.getElementById('iframeWrap');
+    const frameContainer = document.getElementById('frameContainer');
+    const pidInput = document.getElementById('pid');
+
+    document.getElementById('embedScratch').addEventListener('click', () => {
+      const id = extractId(pidInput.value);
+      if (!id) return alert('Paste a project ID or Scratch/TurboWarp URL.');
+      // Scratch embed (works only for shared Scratch projects)
+      const src = `https://scratch.mit.edu/projects/${encodeURIComponent(id)}/embed`;
+      frameContainer.innerHTML = `<iframe src="${src}" width="682" height="562" allowtransparency="true" frameborder="0" scrolling="no" allowfullscreen></iframe>`;
+      iframeWrap.style.display = 'block';
+    });
+
+    document.getElementById('embedTurbo').addEventListener('click', () => {
+      const id = extractId(pidInput.value);
+      if (!id) return alert('Paste a project ID or Scratch/TurboWarp URL.');
+      // TurboWarp embed (recommended for performance)
+      const src = `https://turbowarp.org/${encodeURIComponent(id)}/embed`;
+      frameContainer.innerHTML = `<iframe src="${src}" width="682" height="562" allowtransparency="true" frameborder="0" scrolling="no" allowfullscreen style="color-scheme:auto"></iframe>`;
+      iframeWrap.style.display = 'block';
+    });
+
+    // Local .sb3 loading (experimental)
+    const sb3input = document.getElementById('sb3file');
+    const localContainer = document.getElementById('localContainer');
+    const localPlayerWrap = document.getElementById('localPlayer');
+
+    // Try to load sb3.js webcomponent automatically (best-effort)
+    // NOTE: using cdn path to GitHub CDN; if it fails, local runtime won't work.
+    (function tryLoadSb3Js() {
+      // this URL is a best-effort pointer to the sb3-js project; if you prefer scratch-vm or other runtime,
+      // host those libraries and change the script include accordingly.
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/gh/valadaptive/sb3-js@main/demo.js'; // best-effort path (may need adjusting)
+      script.async = true;
+      script.onload = () => console.log('sb3-js (demo) script loaded (if available).');
+      script.onerror = () => console.warn('sb3-js demo script failed to load — local SB3 playback may not work without a runtime. See README in this page.');
+      document.head.appendChild(script);
+    })();
+
+    sb3input.addEventListener('change', async (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      localPlayerWrap.style.display = 'block';
+      localContainer.innerHTML = ''; // clear
+
+      // Try to detect a custom <sb3-player> element (sb3-js exposes a webcomponent in its demo)
+      if (window.customElements && customElements.get('sb3-player')) {
+        // create element and set file object as project (sb3-js demo accepts blob URLs maybe)
+        const p = document.createElement('sb3-player');
+        p.style.width = '100%';
+        p.style.height = '480px';
+        // some demo implementations accept setting a 'project' attribute URL or a File/Blob in JS
+        try {
+          // try blob URL method — many players can't fetch a blob due to CORS, but some can
+          const blobURL = URL.createObjectURL(f);
+          p.setAttribute('src', blobURL);
+          p.setAttribute('controls', ''); // if supported
+          localContainer.appendChild(p);
+          return;
+        } catch (e) {
+          console.warn('Failed to attach sb3 to sb3-player component', e);
+        }
+      }
+
+      // Fallback: try to open in a new tab using TurboWarp's packager URL (project_url param).
+      // This requires the sb3 to be hosted somewhere accessible. Here we offer guidance.
+      const msg = document.createElement('div');
+      msg.className = 'small';
+      msg.innerHTML = `
+        <p class="small">No embedded runtime detected. Two options:</p>
+        <ol>
+          <li>Use <strong>TurboWarp Packager</strong> at <code>packager.turbowarp.org</code> to convert this SB3 to a single HTML and host that file on your server — then embed it (iframe). See TurboWarp docs. :contentReference[oaicite:5]{index=5}</li>
+          <li>Host the .sb3 file on your webserver (or use TurboWarp's temporary uploader) and then load it in the TurboWarp player with the <code>?project_url=</code> parameter.</li>
+        </ol>
+      `;
+      localContainer.appendChild(msg);
+    });
+  </script>
+</body>
+</html>
